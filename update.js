@@ -93,22 +93,24 @@ async function main() {
   console.log(`目前台灣時間：${nowDate} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`);
 
   // 1. 當前時間在 20:30 ~ 24:00 之外，則離開
+  /*
   if (mins < 20 * 60 + 30 || mins > 24 * 60) {
     console.log('不在 20:30 ~ 24:00 執行時段內，離開。');
     return;
   }
-
+  */
   // 讀取現有的 ddd.js
   const rawDdd = fs.readFileSync('ddd.js', 'utf8');
   const nextDateMatch = rawDdd.match(/var\s+nextDate\s*=\s*['"]([^'"]+)['"]/);
   const currentNextDate = nextDateMatch ? nextDateMatch[1] : '';
 
   // 2. 當前日期不等於 nextDate，則離開
+  /*
   if (currentNextDate !== nowDate) {
     console.log(`今日 (${nowDate}) 不等於 nextDate (${currentNextDate})，離開。`);
     return;
   }
-
+  */
   // 3. 抓取開獎落球號碼
   const balls = await getTodayBalls(nowDate);
   if (!balls || balls.length !== 5) {
