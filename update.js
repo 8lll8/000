@@ -28,19 +28,41 @@ function getTaipeiTimeInfo() {
   };
 }
 
-// 從 9800 抓取當日開獎落球（5 顆球，保留落球順序）
-// 從 9800 首頁抓取當日開獎落球（5 顆球，保留落球順序）
+// 帶逾時與重試的 fetch
+async function fetchWithRetry(url, options = {}, retries = 3, timeoutMs = 25000) {
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, {
+        ...options,
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0',
+          ...(options.headers || {}),
+        },
+      });
+      clearTimeout(timer);
+      return res;
+    } catch (err) {
+      clearTimeout(timer);
+      console.log(`第 ${attempt}/${retries} 次連線 ${url} 失敗：${err.cause?.code || err.message}`);
+      if (attempt === retries) throw err;
+      await new Promise((r) => setTimeout(r, 2000 * attempt));
+    }
+  }
+}
+
+// 從 9800 首頁抓取當日開獎落球（5 顆二位數球，保留落球順序）
 async function getTodayBalls(targetDate) {
   const res = await fetchWithRetry('http://www.9800.com.tw/');
   const html = await res.text();
 
   const datePattern = targetDate.replace(/-/g, '[-/]');
-  // 抓「今彩539」＋「日期」之後的一小段內容
   const blockRegex = new RegExp(`今彩539[\\s\\S]{0,300}?${datePattern}([\\s\\S]{0,400})`, 'i');
   const blockMatch = html.match(blockRegex);
   if (!blockMatch) return null;
 
-  // 抓出二位數開獎號碼（下方沒數字就抓不到）
   const balls = [...blockMatch[1].matchAll(/>(\d{2})</g)].map((m) => m[1]);
 
   return balls.length === 5 ? balls : null;
@@ -48,9 +70,7 @@ async function getTodayBalls(targetDate) {
 
 // 從 pilio 取得下期開獎日期
 async function getNextDate() {
-  const res = await fetch('https://www.pilio.idv.tw/lto539/list.asp', {
-    headers: { 'User-Agent': 'Mozilla/5.0' },
-  });
+  const res = await fetchWithRetry('https://www.pilio.idv.tw/lto539/list.asp');
   const pilioText = await res.text();
   const m = pilioText.match(/Tday\s*=\s*new\s+Date\(["'](\d{4})\/(\d{1,2})\/(\d{1,2})/);
   if (!m) return '';
@@ -66,7 +86,7 @@ async function getGitHubFile({ owner, repo, path }) {
     'User-Agent': '539-auto-sync',
   };
 
-  const res = await fetch(apiUrl, { headers });
+  const res = await fetchWithRetry(apiUrl, { headers });
   if (!res.ok) {
     const err = await res.text();
     throw new Error(`讀取 ${owner}/${repo}/${path} 失敗 (${res.status}): ${err}`);
@@ -95,7 +115,7 @@ async function updateGitHubFile({ owner, repo, path }, sha, contentText, commitM
   };
 
   const base64Content = Buffer.from(contentText, 'utf8').toString('base64');
-  const putRes = await fetch(apiUrl, {
+  const putRes = await fetchWithRetry(apiUrl, {
     method: 'PUT',
     headers,
     body: JSON.stringify({
@@ -136,8 +156,8 @@ async function main() {
   const { nowDate, hh, mm, mins } = getTaipeiTimeInfo();
   console.log(`目前台灣時間：${nowDate} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`);
 
-  if (mins < 20 * 60 + 30 || mins > 24 * 60) {
-    console.log('不在 20:30 ~ 24:00 執行時段內，離開。');
+  if (mins < 20 * 60 + 30 || mins > 24 * 60 + 30) {
+    console.log('不在 20:30 ~ 00:30 執行時段內，離開。');
     return;
   }
 
