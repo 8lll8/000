@@ -27,7 +27,7 @@ async function getNextDate() {
     headers: { 'User-Agent': 'Mozilla/5.0' },
   });
   const pilioText = await res.text();
-  const m = pilioText.match(/Tday\s*=\s*new\s+Date\((\d{4})\/(\d{1,2})\/(\d{1,2})/);
+  const m = pilioText.match(/Tday\s*=\s*new\s+Date\(["'](\d{4})\/(\d{1,2})\/(\d{1,2})/);
   if (!m) return '';
   return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
 }
