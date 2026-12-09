@@ -1,27 +1,57 @@
 const fs = require('fs');
 
-// 要同步更新的三個倉庫
-const SYNC_TARGETS = [
-  { owner: '8lll8',  repo: '888', path: 'ddd.js' },
-  { owner: '88ll88', repo: '888', path: 'ddd.js' },
-  { owner: '88l88',  repo: '888', path: 'ddd.js' },
-];
-
 const GH_SYNC_TOKEN = process.env.GH_SYNC_TOKEN;
 
-// 取得台灣時間的日期與分鐘數
+// 主支（近期資料，有 nextDate）
+const PRIMARY_TARGET = { owner: '8lll8', repo: '000', path: 'ddd.js' };
+
+// 三個歷史完整檔（2007-01-01 ~ 今天，無 nextDate，只插入首列）
+const HISTORY_TARGETS = [
+  { owner: '8lll8', repo: '888', path: 'ddd.js' },
+  { owner: '88ll88', repo: '888', path: 'ddd.js' },
+  { owner: '88l88', repo: '888', path: 'ddd.js' },
+];
+
+// 取得台灣時間資訊
 function getTaipeiTimeInfo() {
   const now = new Date();
-  const nowDate = now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' });
-  const [hh, mm] = now
-    .toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei', hour12: false })
-    .split(':')
-    .map(Number);
-  const mins = hh * 60 + mm;
-  return { nowDate, hh, mm, mins };
+  const taipeiStr = now.toLocaleString('en-US', { timeZone: 'Asia/Taipei' });
+  const t = new Date(taipeiStr);
+  const yyyy = t.getFullYear();
+  const mmStr = String(t.getMonth() + 1).padStart(2, '0');
+  const ddStr = String(t.getDate()).padStart(2, '0');
+  const hh = t.getHours();
+  const mm = t.getMinutes();
+  return {
+    nowDate: `${yyyy}-${mmStr}-${ddStr}`,
+    hh,
+    mm,
+    mins: hh * 60 + mm,
+  };
 }
 
-// 取得下期日期
+// 從 9800 抓取當日開獎落球（5 顆球，保留落球順序）
+async function getTodayBalls(targetDate) {
+  const res = await fetch('https://www.9800.com.tw/lotto539/index.html', {
+    headers: { 'User-Agent': 'Mozilla/5.0' },
+  });
+  const html = await res.text();
+
+  const datePattern = targetDate.replace(/-/g, '[-/]');
+  const blockRegex = new RegExp(
+    `${datePattern}[\\s\\S]{0,1500}?((?:<div[^>]*class=["'][^"']*ball_red[^"']*["'][^>]*>\\s*\\d{1,2}\\s*<\\/div>\\s*){5})`,
+    'i'
+  );
+  const blockMatch = html.match(blockRegex);
+  if (!blockMatch) return null;
+
+  const balls = [...blockMatch[1].matchAll(/<div[^>]*class=["'][^"']*ball_red[^"']*["'][^>]*>\s*(\d{1,2})\s*<\/div>/gi)]
+    .map((m) => m[1].padStart(2, '0'));
+
+  return balls.length === 5 ? balls : null;
+}
+
+// 從 pilio 取得下期開獎日期
 async function getNextDate() {
   const res = await fetch('https://www.pilio.idv.tw/lto539/list.asp', {
     headers: { 'User-Agent': 'Mozilla/5.0' },
@@ -32,22 +62,27 @@ async function getNextDate() {
   return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
 }
 
-// 抓取今日落球 5 顆號碼
-// 抓取今日落球 5 顆號碼
-async function getTodayBalls(nowDate) {
-  const res = await fetch('http://www.9800.com.tw/', {
-    headers: { 'User-Agent': 'Mozilla/5.0' },
-  });
-  const webText = await res.text();
-  const re = new RegExp(
-    `今彩539[\\s\\S]*?${nowDate}[\\s\\S]*?>(\\d{2})<[\\s\\S]*?>(\\d{2})<[\\s\\S]*?>(\\d{2})<[\\s\\S]*?>(\\d{2})<[\\s\\S]*?>(\\d{2})<`
-  );
-  const match = webText.match(re);
-  return match ? match.slice(1, 6) : null;
+// 讀取單一 GitHub 倉庫檔案內容與 sha
+async function getGitHubFile({ owner, repo, path }) {
+  const apiUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${path}`;
+  const headers = {
+    Authorization: `Bearer ${GH_SYNC_TOKEN}`,
+    Accept: 'application/vnd.github+json',
+    'User-Agent': '539-auto-sync',
+  };
+
+  const res = await fetch(apiUrl, { headers });
+  if (!res.ok) {
+    const err = await res.text();
+    throw new Error(`讀取 ${owner}/${repo}/${path} 失敗 (${res.status}): ${err}`);
+  }
+  const data = await res.json();
+  const contentText = Buffer.from(data.content, 'base64').toString('utf8');
+  return { sha: data.sha, contentText };
 }
 
-// 透過 GitHub API 同步寫入單一倉庫的 ddd.js
-async function syncToGitHub({ owner, repo, path }, contentText, commitMessage) {
+// 寫入更新後的內容到單一 GitHub 倉庫
+async function updateGitHubFile({ owner, repo, path }, sha, contentText, commitMessage) {
   const apiUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${path}`;
   const headers = {
     Authorization: `Bearer ${GH_SYNC_TOKEN}`,
@@ -56,18 +91,6 @@ async function syncToGitHub({ owner, repo, path }, contentText, commitMessage) {
     'User-Agent': '539-auto-sync',
   };
 
-  // 先取得檔案現有的 sha
-  let sha = null;
-  const getRes = await fetch(apiUrl, { headers });
-  if (getRes.ok) {
-    const fileData = await getRes.json();
-    sha = fileData.sha;
-  } else if (getRes.status !== 404) {
-    const err = await getRes.text();
-    throw new Error(`讀取 ${owner}/${repo}/${path} 失敗 (${getRes.status}): ${err}`);
-  }
-
-  // 寫入更新後的內容
   const base64Content = Buffer.from(contentText, 'utf8').toString('base64');
   const putRes = await fetch(apiUrl, {
     method: 'PUT',
@@ -75,7 +98,7 @@ async function syncToGitHub({ owner, repo, path }, contentText, commitMessage) {
     body: JSON.stringify({
       message: commitMessage,
       content: base64Content,
-      ...(sha ? { sha } : {}),
+      sha,
     }),
   });
 
@@ -87,6 +110,21 @@ async function syncToGitHub({ owner, repo, path }, contentText, commitMessage) {
   console.log(`✅ 已成功同步更新：${owner}/${repo}/${path}`);
 }
 
+// 在 var ddd = [ 後面插入最新一筆首列（不碰其他歷史資料）
+function prependRowToDdd(contentText, nowDate, newRow) {
+  if (contentText.includes(`['${nowDate}',`)) {
+    return { updated: false, contentText };
+  }
+  if (!/var\s+ddd\s*=\s*\[/.test(contentText)) {
+    throw new Error('找不到 var ddd = [ 結構，已中止寫入以保護歷史資料');
+  }
+  const updatedText = contentText.replace(
+    /(var\s+ddd\s*=\s*\[\s*\r?\n?)/,
+    (match) => (match.endsWith('\n') ? `${match}${newRow}\n` : `${match}\n${newRow}\n`)
+  );
+  return { updated: true, contentText: updatedText };
+}
+
 async function main() {
   if (!GH_SYNC_TOKEN) {
     throw new Error('找不到 GH_SYNC_TOKEN，請確認 GitHub Secrets 設定！');
@@ -95,62 +133,61 @@ async function main() {
   const { nowDate, hh, mm, mins } = getTaipeiTimeInfo();
   console.log(`目前台灣時間：${nowDate} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`);
 
-  // 1. 當前時間在 20:30 ~ 24:00 之外，則離開
   if (mins < 20 * 60 + 30 || mins > 24 * 60) {
     console.log('不在 20:30 ~ 24:00 執行時段內，離開。');
     return;
   }
-  // 讀取現有的 ddd.js
-  const rawDdd = fs.readFileSync('ddd.js', 'utf8');
-  const nextDateMatch = rawDdd.match(/var\s+nextDate\s*=\s*['"]([^'"]+)['"]/);
+
+  // 1. 讀取主支 8lll8/000/ddd.js 判斷 nextDate
+  const primaryFile = await getGitHubFile(PRIMARY_TARGET);
+  const nextDateMatch = primaryFile.contentText.match(/var\s+nextDate\s*=\s*['"]([^'"]+)['"]/);
   const currentNextDate = nextDateMatch ? nextDateMatch[1] : '';
 
-  // 2. 當前日期不等於 nextDate，則離開
   if (currentNextDate !== nowDate) {
     console.log(`今日 (${nowDate}) 不等於 nextDate (${currentNextDate})，離開。`);
     return;
   }
-  // 3. 抓取開獎落球號碼
+
+  // 2. 抓取開獎落球
   const balls = await getTodayBalls(nowDate);
   if (!balls || balls.length !== 5) {
-    console.log(`尚未抓到 ${nowDate} 的開獎號碼（balls = null），等待下次排程再試。`);
+    console.log(`尚未抓到 ${nowDate} 的開獎號碼，等待下次排程再試。`);
     return;
   }
-
   console.log(`抓到開獎落球：${JSON.stringify(balls)}`);
 
-  // 4. 取得下期開獎日期
+  // 3. 取得下期開獎日期
   const newNextDate = await getNextDate();
   if (!newNextDate) {
     throw new Error('無法從 pilio 取得下期開獎日期，中止更新以策安全。');
   }
   console.log(`取得下期日期：${newNextDate}`);
 
-  // 5. 組合首列（單引號、無空格）：['2026-12-09',['14','05','30','21','23']],
   const ballsStr = balls.map((b) => `'${b}'`).join(',');
   const newRow = `['${nowDate}',[${ballsStr}]],`;
+  const commitMsg = `更新 ${nowDate} 開獎紀錄`;
 
-  // 將新 nextDate 與首列插入原本的 ddd.js（完整保留下面所有舊紀錄）
-  let updatedDdd = rawDdd.replace(
+  // 4. 更新主支 8lll8/000/ddd.js（更新 nextDate + 插入首列）
+  let updatedPrimary = primaryFile.contentText.replace(
     /var\s+nextDate\s*=\s*['"][^'"]+['"]\s*;/,
     `var nextDate = '${newNextDate}';`
   );
-
-  // 避免重複寫入同一天
-  if (updatedDdd.includes(`['${nowDate}',`)) {
-    console.log(`${nowDate} 已存在於 ddd.js 中，不重複寫入。`);
-    return;
+  const primaryPrepended = prependRowToDdd(updatedPrimary, nowDate, newRow);
+  if (primaryPrepended.updated) {
+    await updateGitHubFile(PRIMARY_TARGET, primaryFile.sha, primaryPrepended.contentText, commitMsg);
+  } else {
+    console.log(`⏭️ ${PRIMARY_TARGET.owner}/${PRIMARY_TARGET.repo}/${PRIMARY_TARGET.path} 已包含 ${nowDate}，跳過。`);
   }
 
-  updatedDdd = updatedDdd.replace(
-    /(var\s+ddd\s*=\s*\[\s*\r?\n)/,
-    `$1${newRow}\n`
-  );
-
-  // 6. 同步寫入三個倉庫
-  const commitMsg = `更新 ${nowDate} 開獎紀錄`;
-  for (const target of SYNC_TARGETS) {
-    await syncToGitHub(target, updatedDdd, commitMsg);
+  // 5. 同步三個 /888/ddd.js（只插入首列，保留 2007 至今完整歷史，不加 nextDate）
+  for (const target of HISTORY_TARGETS) {
+    const file = await getGitHubFile(target);
+    const prepended = prependRowToDdd(file.contentText, nowDate, newRow);
+    if (!prepended.updated) {
+      console.log(`⏭️ ${target.owner}/${target.repo}/${target.path} 已包含 ${nowDate}，跳過。`);
+      continue;
+    }
+    await updateGitHubFile(target, file.sha, prepended.contentText, commitMsg);
   }
 }
 
