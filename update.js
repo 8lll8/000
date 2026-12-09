@@ -93,43 +93,21 @@ async function main() {
   console.log(`目前台灣時間：${nowDate} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`);
 
   // 1. 當前時間在 20:30 ~ 24:00 之外，則離開
-  /*
   if (mins < 20 * 60 + 30 || mins > 24 * 60) {
     console.log('不在 20:30 ~ 24:00 執行時段內，離開。');
     return;
   }
-  */
   // 讀取現有的 ddd.js
   const rawDdd = fs.readFileSync('ddd.js', 'utf8');
   const nextDateMatch = rawDdd.match(/var\s+nextDate\s*=\s*['"]([^'"]+)['"]/);
   const currentNextDate = nextDateMatch ? nextDateMatch[1] : '';
 
   // 2. 當前日期不等於 nextDate，則離開
-  /*
   if (currentNextDate !== nowDate) {
     console.log(`今日 (${nowDate}) 不等於 nextDate (${currentNextDate})，離開。`);
     return;
   }
-  */
   // 3. 抓取開獎落球號碼
-  const testDate = '2026-12-08';
-const balls = await getTodayBalls(testDate);
-if (!balls || balls.length !== 5) {
-  console.log(`尚未抓到 ${testDate} 的開獎號碼（balls = null），等待下次排程再試。`);
-  return;
-}
-
-console.log(`抓到開獎落球：${JSON.stringify(balls)}`);
-
-const newNextDate = await getNextDate();
-if (!newNextDate) {
-  throw new Error('無法從 pilio 取得下期開獎日期，中止更新以策安全。');
-}
-console.log(`取得下期日期：${newNextDate}`);
-
-const ballsStr = balls.map((b) => `'${b}'`).join(',');
-const newRow = `['${testDate}',[${ballsStr}]],`;
-  /*
   const balls = await getTodayBalls(nowDate);
   if (!balls || balls.length !== 5) {
     console.log(`尚未抓到 ${nowDate} 的開獎號碼（balls = null），等待下次排程再試。`);
@@ -148,7 +126,6 @@ const newRow = `['${testDate}',[${ballsStr}]],`;
   // 5. 組合首列（單引號、無空格）：['2026-12-09',['14','05','30','21','23']],
   const ballsStr = balls.map((b) => `'${b}'`).join(',');
   const newRow = `['${nowDate}',[${ballsStr}]],`;
-  */
 
   // 將新 nextDate 與首列插入原本的 ddd.js（完整保留下面所有舊紀錄）
   let updatedDdd = rawDdd.replace(
