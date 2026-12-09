@@ -38,6 +38,9 @@ async function getTodayBalls(nowDate) {
     headers: { 'User-Agent': 'Mozilla/5.0' },
   });
   const webText = await res.text();
+  console.log('9800 狀態:', res.status, '長度:', webText.length);
+  console.log('包含 今彩539?:', webText.includes('今彩539'), '包含日期?:', webText.includes(nowDate));
+
   const re = new RegExp(`今彩539[\\s\\S]*?${nowDate}(?:[\\s\\S]*?>(\\d{2})<){5}`);
   const match = webText.match(re);
   return match ? match.slice(1, 6) : null;
