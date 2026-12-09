@@ -29,22 +29,19 @@ function getTaipeiTimeInfo() {
 }
 
 // 從 9800 抓取當日開獎落球（5 顆球，保留落球順序）
+// 從 9800 首頁抓取當日開獎落球（5 顆球，保留落球順序）
 async function getTodayBalls(targetDate) {
-  const res = await fetch('https://www.9800.com.tw/lotto539/index.html', {
-    headers: { 'User-Agent': 'Mozilla/5.0' },
-  });
+  const res = await fetchWithRetry('http://www.9800.com.tw/');
   const html = await res.text();
 
   const datePattern = targetDate.replace(/-/g, '[-/]');
-  const blockRegex = new RegExp(
-    `${datePattern}[\\s\\S]{0,1500}?((?:<div[^>]*class=["'][^"']*ball_red[^"']*["'][^>]*>\\s*\\d{1,2}\\s*<\\/div>\\s*){5})`,
-    'i'
-  );
+  // 抓「今彩539」＋「日期」之後的一小段內容
+  const blockRegex = new RegExp(`今彩539[\\s\\S]{0,300}?${datePattern}([\\s\\S]{0,400})`, 'i');
   const blockMatch = html.match(blockRegex);
   if (!blockMatch) return null;
 
-  const balls = [...blockMatch[1].matchAll(/<div[^>]*class=["'][^"']*ball_red[^"']*["'][^>]*>\s*(\d{1,2})\s*<\/div>/gi)]
-    .map((m) => m[1].padStart(2, '0'));
+  // 抓出二位數開獎號碼（下方沒數字就抓不到）
+  const balls = [...blockMatch[1].matchAll(/>(\d{2})</g)].map((m) => m[1]);
 
   return balls.length === 5 ? balls : null;
 }
