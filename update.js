@@ -1,5 +1,3 @@
-const fs = require('fs');
-
 const GH_SYNC_TOKEN = process.env.GH_SYNC_TOKEN;
 
 // 主支（近期資料，有 nextDate）
@@ -83,6 +81,14 @@ async function getGitHubFile({ owner, repo, path }) {
 
 // 寫入更新後的內容到單一 GitHub 倉庫
 async function updateGitHubFile({ owner, repo, path }, sha, contentText, commitMessage) {
+  // 歷史庫安全鎖：至少要有 5,000 筆資料才准寫入
+  if (repo === '888') {
+    const rowCount = (contentText.match(/\['\d{4}-\d{2}-\d{2}',\[/g) || []).length;
+    if (rowCount < 5000) {
+      throw new Error(`安全鎖觸發：${owner}/${repo}/${path} 只有 ${rowCount} 筆資料，拒絕寫入以保護歷史紀錄！`);
+    }
+  }
+
   const apiUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${path}`;
   const headers = {
     Authorization: `Bearer ${GH_SYNC_TOKEN}`,
@@ -138,56 +144,57 @@ async function main() {
     return;
   }
 
-  // 1. 讀取主支 8lll8/000/ddd.js 判斷 nextDate
+  // 1. 讀取主支 8lll8/000/ddd.js 判斷當天是否等於 nextDate
   const primaryFile = await getGitHubFile(PRIMARY_TARGET);
   const nextDateMatch = primaryFile.contentText.match(/var\s+nextDate\s*=\s*['"]([^'"]+)['"]/);
   const currentNextDate = nextDateMatch ? nextDateMatch[1] : '';
 
-  if (currentNextDate !== nowDate) {
-    console.log(`今日 (${nowDate}) 不等於 nextDate (${currentNextDate})，離開。`);
-    return;
-  }
+  if (currentNextDate === nowDate) {
+    console.log(`今日 (${nowDate}) 等於 nextDate (${currentNextDate})，開始抓資料。`);
 
-  // 2. 抓取開獎落球
-  const balls = await getTodayBalls(nowDate);
-  if (!balls || balls.length !== 5) {
-    console.log(`尚未抓到 ${nowDate} 的開獎號碼，等待下次排程再試。`);
-    return;
-  }
-  console.log(`抓到開獎落球：${JSON.stringify(balls)}`);
-
-  // 3. 取得下期開獎日期
-  const newNextDate = await getNextDate();
-  if (!newNextDate) {
-    throw new Error('無法從 pilio 取得下期開獎日期，中止更新以策安全。');
-  }
-  console.log(`取得下期日期：${newNextDate}`);
-
-  const ballsStr = balls.map((b) => `'${b}'`).join(',');
-  const newRow = `['${nowDate}',[${ballsStr}]],`;
-  const commitMsg = `更新 ${nowDate} 開獎紀錄`;
-
-  // 4. 更新主支 8lll8/000/ddd.js（更新 nextDate + 插入首列）
-  let updatedPrimary = primaryFile.contentText.replace(
-    /var\s+nextDate\s*=\s*['"][^'"]+['"]\s*;/,
-    `var nextDate = '${newNextDate}';`
-  );
-  const primaryPrepended = prependRowToDdd(updatedPrimary, nowDate, newRow);
-  if (primaryPrepended.updated) {
-    await updateGitHubFile(PRIMARY_TARGET, primaryFile.sha, primaryPrepended.contentText, commitMsg);
-  } else {
-    console.log(`⏭️ ${PRIMARY_TARGET.owner}/${PRIMARY_TARGET.repo}/${PRIMARY_TARGET.path} 已包含 ${nowDate}，跳過。`);
-  }
-
-  // 5. 同步三個 /888/ddd.js（只插入首列，保留 2007 至今完整歷史，不加 nextDate）
-  for (const target of HISTORY_TARGETS) {
-    const file = await getGitHubFile(target);
-    const prepended = prependRowToDdd(file.contentText, nowDate, newRow);
-    if (!prepended.updated) {
-      console.log(`⏭️ ${target.owner}/${target.repo}/${target.path} 已包含 ${nowDate}，跳過。`);
-      continue;
+    // 2. 抓取開獎落球
+    const balls = await getTodayBalls(nowDate);
+    if (!balls || balls.length !== 5) {
+      console.log(`尚未抓到 ${nowDate} 的開獎號碼，等待下次排程再試。`);
+      return;
     }
-    await updateGitHubFile(target, file.sha, prepended.contentText, commitMsg);
+    console.log(`抓到開獎落球：${JSON.stringify(balls)}`);
+
+    // 3. 取得下期開獎日期
+    const newNextDate = await getNextDate();
+    if (!newNextDate) {
+      throw new Error('無法從 pilio 取得下期開獎日期，中止更新以策安全。');
+    }
+    console.log(`取得下期日期：${newNextDate}`);
+
+    const ballsStr = balls.map((b) => `'${b}'`).join(',');
+    const newRow = `['${nowDate}',[${ballsStr}]],`;
+    const commitMsg = `更新 ${nowDate} 開獎紀錄`;
+
+    // 4. 更新主支 8lll8/000/ddd.js（更新 nextDate + 插入首列）
+    const updatedPrimary = primaryFile.contentText.replace(
+      /var\s+nextDate\s*=\s*['"][^'"]+['"]\s*;/,
+      `var nextDate = '${newNextDate}';`
+    );
+    const primaryPrepended = prependRowToDdd(updatedPrimary, nowDate, newRow);
+    if (primaryPrepended.updated) {
+      await updateGitHubFile(PRIMARY_TARGET, primaryFile.sha, primaryPrepended.contentText, commitMsg);
+    } else {
+      console.log(`⏭️ ${PRIMARY_TARGET.owner}/${PRIMARY_TARGET.repo}/${PRIMARY_TARGET.path} 已包含 ${nowDate}，跳過。`);
+    }
+
+    // 5. 同步三個 /888/ddd.js（只插入首列，保留歷史紀錄，不加 nextDate）
+    for (const target of HISTORY_TARGETS) {
+      const file = await getGitHubFile(target);
+      const prepended = prependRowToDdd(file.contentText, nowDate, newRow);
+      if (!prepended.updated) {
+        console.log(`⏭️ ${target.owner}/${target.repo}/${target.path} 已包含 ${nowDate}，跳過。`);
+        continue;
+      }
+      await updateGitHubFile(target, file.sha, prepended.contentText, commitMsg);
+    }
+  } else {
+    console.log(`今日 (${nowDate}) 不等於 nextDate (${currentNextDate})，離開。`);
   }
 }
 
