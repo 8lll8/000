@@ -59,11 +59,17 @@ async function getTodayBalls(targetDate) {
   const html = await res.text();
 
   const datePattern = targetDate.replace(/-/g, '[-/]');
-  const blockRegex = new RegExp(`今彩539[\\s\\S]{0,300}?${datePattern}([\\s\\S]{0,400})`, 'i');
-  const blockMatch = html.match(blockRegex);
-  if (!blockMatch) return null;
+  // 抓出包含「今彩539」的 <li> 區塊
+  const liMatches = [...html.matchAll(/<li\b[^>]*>[\s\S]*?<\/li>/gi)];
+  const targetLi = liMatches.find((m) => {
+    const chunk = m[0];
+    return /今彩539/i.test(chunk) && new RegExp(datePattern).test(chunk);
+  });
 
-  const balls = [...blockMatch[1].matchAll(/>(\d{2})</g)].map((m) => m[1]);
+  if (!targetLi) return null;
+
+  const balls = [...targetLi[0].matchAll(/<div[^>]*class=["']?ball_red["']?[^>]*>\s*(\d{2})\s*<\/div>/gi)]
+    .map((m) => m[1]);
 
   return balls.length === 5 ? balls : null;
 }
