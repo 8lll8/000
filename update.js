@@ -1,3 +1,8 @@
+// 目前更新8lll8/000/ddd
+// 88l88/888/ddd
+// 88ll88/888/ddd
+// 8lll8/888/ddd
+
 const GH_SYNC_TOKEN = process.env.GH_SYNC_TOKEN;
 
 // 主支（近期資料，有 nextDate）
