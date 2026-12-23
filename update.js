@@ -1,4 +1,6 @@
 // 目前更新8lll8/000/ddd
+// nextDate = 下期開獎日期 'https://www.pilio.idv.tw/lto539/list.asp'
+// balls = 落球×5 'http://www.9800.com.tw/'
 // 88l88/888/ddd
 // 88ll88/888/ddd
 // 8lll8/888/ddd
