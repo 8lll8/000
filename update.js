@@ -169,10 +169,10 @@ async function main() {
   const { nowDate, hh, mm, mins } = getTaipeiTimeInfo();
   console.log(`目前台灣時間：${nowDate} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`);
 
-//  if (mins < 20 * 60 + 30 || mins > 24 * 60 + 30) {
-//    console.log('不在 20:30 ~ 00:30 執行時段內，離開。');
-//    return;
-//  }
+  if (mins < 20 * 60 + 30 || mins > 24 * 60 + 30) {
+    console.log('不在 20:30 ~ 00:30 執行時段內，離開。');
+    return;
+  }
 
   // 1. 讀取主支 8lll8/000/ddd.js 判斷當天是否等於 nextDate
   const primaryFile = await getGitHubFile(PRIMARY_TARGET);
@@ -183,51 +183,51 @@ async function main() {
     console.log(`今日 (${nowDate}) 等於 nextDate (${currentNextDate})，開始抓資料。`);
 
     // 2. 抓取開獎落
-//  const balls = await getTodayBalls(nowDate);
-//    if (!balls || balls.length !== 5) {
-//      console.log(`尚未抓到 ${nowDate} 的開獎號碼，等待下次排程再試。`);
-//      return;
-//    }
-//    console.log(`抓到開獎落球：${JSON.stringify(balls)}`);
-//
-//    // 3. 取得下期開獎日期
-//    const newNextDate = await getNextDate();
-//    if (!newNextDate) {
-//      throw new Error('無法從 pilio 取得下期開獎日期，中止更新以策安全。');
-//    }
-//    console.log(`取得下期日期：${newNextDate}`);
-//
-//    const ballsStr = balls.map((b) => `'${b}'`).join(',');
-//    const newRow = `['${nowDate}',[${ballsStr}]],`;
-//    const commitMsg = `更新 ${nowDate} 開獎紀錄`;
-//
-//    // 4. 更新主支 8lll8/000/ddd.js（更新 nextDate + 插入首列）
-//    const updatedPrimary = primaryFile.contentText.replace(
-//      /var\s+nextDate\s*=\s*['"][^'"]+['"]\s*;/,
-//      `var nextDate = '${newNextDate}';`
-//    );
-//    const primaryPrepended = prependRowToDdd(updatedPrimary, nowDate, newRow);
-//    if (primaryPrepended.updated) {
-//      await updateGitHubFile(PRIMARY_TARGET, primaryFile.sha, primaryPrepended.contentText, commitMsg);
-//    } else {
-//      console.log(`⏭️ ${PRIMARY_TARGET.owner}/${PRIMARY_TARGET.repo}/${PRIMARY_TARGET.path} 已包含 ${nowDate}，跳過。`);
-//    }
-//
-//    // 5. 同步三個 /888/ddd.js（只插入首列，保留歷史紀錄，不加 nextDate）
-//    for (const target of HISTORY_TARGETS) {
-//      const file = await getGitHubFile(target);
-//      const prepended = prependRowToDdd(file.contentText, nowDate, newRow);
-//      if (!prepended.updated) {
-//        console.log(`⏭️ ${target.owner}/${target.repo}/${target.path} 已包含 ${nowDate}，跳過。`);
-//        continue;
-//      }
-//      await updateGitHubFile(target, file.sha, prepended.contentText, commitMsg);
-//    }
-//  } else {
-//    console.log(`今日 (${nowDate}) 不等於 nextDate (${currentNextDate})，離開。`);
-//  }
-//}
-//*
+  const balls = await getTodayBalls(nowDate);
+    if (!balls || balls.length !== 5) {
+      console.log(`尚未抓到 ${nowDate} 的開獎號碼，等待下次排程再試。`);
+      return;
+    }
+    console.log(`抓到開獎落球：${JSON.stringify(balls)}`);
+
+    // 3. 取得下期開獎日期
+    const newNextDate = await getNextDate();
+    if (!newNextDate) {
+      throw new Error('無法從 pilio 取得下期開獎日期，中止更新以策安全。');
+    }
+    console.log(`取得下期日期：${newNextDate}`);
+
+    const ballsStr = balls.map((b) => `'${b}'`).join(',');
+    const newRow = `['${nowDate}',[${ballsStr}]],`;
+    const commitMsg = `更新 ${nowDate} 開獎紀錄`;
+
+    // 4. 更新主支 8lll8/000/ddd.js（更新 nextDate + 插入首列）
+    const updatedPrimary = primaryFile.contentText.replace(
+      /var\s+nextDate\s*=\s*['"][^'"]+['"]\s*;/,
+      `var nextDate = '${newNextDate}';`
+    );
+    const primaryPrepended = prependRowToDdd(updatedPrimary, nowDate, newRow);
+    if (primaryPrepended.updated) {
+      await updateGitHubFile(PRIMARY_TARGET, primaryFile.sha, primaryPrepended.contentText, commitMsg);
+    } else {
+      console.log(`⏭️ ${PRIMARY_TARGET.owner}/${PRIMARY_TARGET.repo}/${PRIMARY_TARGET.path} 已包含 ${nowDate}，跳過。`);
+    }
+
+    // 5. 同步三個 /888/ddd.js（只插入首列，保留歷史紀錄，不加 nextDate）
+    for (const target of HISTORY_TARGETS) {
+      const file = await getGitHubFile(target);
+      const prepended = prependRowToDdd(file.contentText, nowDate, newRow);
+      if (!prepended.updated) {
+        console.log(`⏭️ ${target.owner}/${target.repo}/${target.path} 已包含 ${nowDate}，跳過。`);
+        continue;
+      }
+      await updateGitHubFile(target, file.sha, prepended.contentText, commitMsg);
+    }
+  } else {
+    console.log(`今日 (${nowDate}) 不等於 nextDate (${currentNextDate})，離開。`);
+  }
+}
+
   main().catch((err) => {
   console.error('❌ 執行發生錯誤：', err);
   process.exit(1);
