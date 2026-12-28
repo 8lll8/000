@@ -169,10 +169,10 @@ async function main() {
   const { nowDate, hh, mm, mins } = getTaipeiTimeInfo();
   console.log(`目前台灣時間：${nowDate} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`);
 
-  if (mins < 20 * 60 + 30 || mins > 24 * 60 + 30) {
-    console.log('不在 20:30 ~ 00:30 執行時段內，離開。');
-    return;
-  }
+//  if (mins < 20 * 60 + 30 || mins > 24 * 60 + 30) {
+//    console.log('不在 20:30 ~ 00:30 執行時段內，離開。');
+//    return;
+//  }
 
   // 1. 讀取主支 8lll8/000/ddd.js 判斷當天是否等於 nextDate
   const primaryFile = await getGitHubFile(PRIMARY_TARGET);
