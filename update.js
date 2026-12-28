@@ -179,7 +179,7 @@ async function main() {
   const nextDateMatch = primaryFile.contentText.match(/var\s+nextDate\s*=\s*['"]([^'"]+)['"]/);
   const currentNextDate = nextDateMatch ? nextDateMatch[1] : '';
 
-  if (currentNextDate === nowDate) {
+/*  if (currentNextDate === nowDate) {
     console.log(`今日 (${nowDate}) 等於 nextDate (${currentNextDate})，開始抓資料。`);
 
     // 2. 抓取開獎落球
@@ -227,7 +227,7 @@ async function main() {
     console.log(`今日 (${nowDate}) 不等於 nextDate (${currentNextDate})，離開。`);
   }
 }
-
+*/
 main().catch((err) => {
   console.error('❌ 執行發生錯誤：', err);
   process.exit(1);
